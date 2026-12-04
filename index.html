@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peta Jaringan Pelabuhan KPNB (LNC 2027)</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="wrap">
+<h1>Peta Jaringan Pelabuhan KPNB - LNC 2027</h1>
+<p class="sub">Peta jaringan dan hasil Excel untuk Baseline, Alternatif A (rekomendasi), B dan C, ditambah 24 sheet jawaban (termasuk Catatan Rute, Hitung Seleksi Rute, dan Hitung Sensitivitas).</p>
+
+<div class="card">
+  <h2>1. Peta Jaringan dan Aliran Muatan</h2>
+  <div id="mode-bar">
+    <button data-mode="CANDIDATE">Semua Rute Kandidat (R1-R8)</button>
+    <button data-mode="BASELINE">Baseline (R1 + R7)</button>
+    <button data-mode="ALT_A" class="active">Alternatif A - Rekomendasi (R2, R4, R7, R8)</button>
+    <button data-mode="ALT_B">Alternatif B (R1, R2, R3, R4)</button>
+    <button data-mode="ALT_C">Alternatif C (R1, R7, R8)</button>
+  </div>
+  <div id="kpi"></div>
+  <div id="btns"></div>
+  <div class="svgbox">
+    <svg viewBox="0 0 700 375">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M0 0L10 5L0 10z" fill="context-stroke"></path>
+        </marker>
+      </defs>
+      <rect width="700" height="375" fill="#e4edf1"></rect>
+      <text x="18" y="18">&larr; Barat (pusat produksi)</text>
+      <text x="682" y="18" text-anchor="end">Timur (kepulauan dan 3TP) &rarr;</text>
+      <g id="base"></g>
+      <g id="rt"></g>
+      <g id="nodes"></g>
+      <!-- legenda -->
+      <rect x="14" y="307" width="672" height="60" fill="white" stroke="#999"></rect>
+      <circle cx="32" cy="322" r="6" fill="#1f5fa8"></circle><text x="44" y="326">Hub Barat</text>
+      <circle cx="122" cy="322" r="6" fill="#1e7a63"></circle><text x="134" y="326">Sub-hub</text>
+      <circle cx="202" cy="322" r="5" fill="#6a6a6a"></circle><text x="214" y="326">Cabang</text>
+      <polygon points="280,314 288,322 280,330 272,322" fill="#c4501a"></polygon><text x="294" y="326">Prioritas 3TP (min. 95%)</text>
+      <rect x="424" y="314" width="16" height="16" fill="none" stroke="#8a5a00" stroke-dasharray="3 2"></rect><text x="446" y="326">Pelabuhan transshipment (TSM/BNR/KRT)</text>
+      <line x1="32" y1="348" x2="62" y2="348" stroke="#1f5fa8" stroke-width="2.5"></line><text x="70" y="352">Arah pergi</text>
+      <line x1="150" y1="348" x2="180" y2="348" stroke="#2e8b57" stroke-width="2" stroke-dasharray="5 4"></line><text x="188" y="352">Arah pulang</text>
+      <circle cx="290" cy="348" r="7" fill="none" stroke="#e8731a" stroke-dasharray="3 2"></circle><text x="304" y="352">Ujung rute (putar balik)</text>
+    </svg>
+  </div>
+  <div id="info"></div>
+</div>
+
+<div class="card">
+  <h2>2. Isi Seluruh Sheet Excel dan Penjelasan Rumus</h2>
+  <div class="grup">Ringkasan dan data</div><div id="tabs-core"></div>
+  <div class="grup">Tugas 1-8</div><div id="tabs-tugas"></div>
+  <div class="grup">Pertanyaan Kunci (PK1-PK6) dan verifikasi</div><div id="tabs-pk"></div>
+  <div class="grup">Catatan rute</div><div id="tabs-rute"></div>
+  <div class="grup">Sheet perhitungan detail</div><div id="tabs-hitung"></div>
+  <div id="sheet-viewer"></div>
+</div>
+
+<div class="card">
+  <h2>3. Logika Perhitungan Singkat (Lampiran 2)</h2>
+  <div class="guide-grid">
+      <div class="guide-item">
+        <strong>① Waktu Putaran &amp; Kebutuhan Kapal</strong>
+        <span class="formula-code">T = (2×L/v + Jam_Sandar) / 24</span> (hari).<br>
+        <span class="formula-code">N = ROUNDUP(T × Frek / 7, 0)</span>. Karena kapal berangkat rutin tiap minggu (7 hari), jika 1 putaran butuh 10,27 hari (seperti R2 di Alt A), maka butuh <span class="formula-code">ROUNDUP(10,27/7) = 2 kapal</span> agar tiap minggu selalu ada kapal yang berangkat.
+      </div>
+      <div class="guide-item">
+        <strong>② Slow Steaming &amp; BBM Pangkat 2,6</strong>
+        Konsumsi BBM di laut naik secara eksponensial (<span class="formula-code">v^2,6</span>). Kapal M pada 10,5 kn hanya membakar <strong>4,24 ton/hari</strong>, sedangkan pada 13 kn membakar <strong>7,39 ton/hari</strong> (+74% BBM hanya untuk +24% kecepatan!). Itulah sebabnya Alt A memilih kecepatan rendah selama waktu tempuh 1 arah masih ≤ 14,5 hari.
+      </div>
+      <div class="guide-item">
+        <strong>③ Mengapa Kapal L Diparkir (Lay-up)?</strong>
+        2 kapal L milik tetap bayar parkir 35% (<span class="formula-code">2 × 365 × 35% × 85 jt = Rp 21,72 M/th</span>). Namun jika dipaksa berlayar, BBM dan biaya singgahnya jauh lebih mahal daripada biaya parkirnya karena muatan per ruas tidak cukup untuk mengisi 500 TEU.
+      </div>
+      <div class="guide-item">
+        <strong>④ Biaya Bongkar Muat &amp; Transshipment</strong>
+        Muatan langsung bayar <span class="formula-code">BM_asal + BM_tujuan</span> (2 gerakan). Jika pindah kapal di TSM/BNR/KRT, dikenakan tambahan <span class="formula-code">2 × BM_hub + Rp 0,50 jt/TEU</span> (bongkar dari kapal 1, muat ke kapal 2, plus surcharge penumpukan).
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div id="popup"></div>
+
+<!-- data.js dihasilkan dari Excel oleh build_data.py; app.js berisi logika peta dan tabel -->
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
