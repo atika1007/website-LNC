@@ -464,6 +464,7 @@ for (var i = 0; i < tombolMode.length; i++) {
     renderKpi();
     renderNodes();
     drawMapRoutes();
+    updateBbm();
   });
 }
 
@@ -606,9 +607,163 @@ function renderSheet(nama) {
   document.getElementById('sheet-viewer').innerHTML = html;
 }
 
+// ---------- simulasi harga BBM (dihitung langsung di browser) ----------
+// Rumus sama dengan sheet "Hitung Sensitivitas" bagian 2 dan 3:
+//   biaya/TEU = (total biaya + biaya BBM x perubahan) x 1000 / (TEU terangkut/mgg x 52)
+//   kenaikan maks = (target x TEU/mgg x 52 / 1000 - total biaya) / biaya BBM
+// Jaringan dan alokasi muatan dianggap tetap. Ini BUKAN optimasi ulang.
+var BBM_MODES = ['BASELINE', 'ALT_A', 'ALT_B', 'ALT_C'];
+var BBM_NAMA = {
+  BASELINE: 'Baseline (R1 + R7)',
+  ALT_A: 'Alternatif A (rekomendasi)',
+  ALT_B: 'Alternatif B',
+  ALT_C: 'Alternatif C'
+};
+var BBM_SKALA_MAKS = 20;      // batas kanan batang, Rp juta/TEU
+var bbmUbah = 0;              // perubahan harga BBM, pecahan (0.5 = +50%)
+
+// cari nilai pada objek berdasarkan awalan nama kunci, supaya tahan perubahan kecil di label Excel
+function kpiByPrefix(obj, prefix) {
+  var p = prefix.toLowerCase();
+  for (var key in obj) {
+    if (key.toLowerCase().indexOf(p) === 0) return obj[key];
+  }
+  return null;
+}
+
+function hargaBbmDasar() {
+  var v = kpiByPrefix(PARAMS, 'Harga BBM');
+  return typeof v == 'number' ? v : 11;
+}
+
+function dataBbm(mode) {
+  var k = MODELS[mode].kpi;
+  var d = {
+    total: k['Total biaya (Rp M)'],
+    bbm: kpiByPrefix(k, 'Biaya BBM'),
+    teu: k['Muatan terangkut (TEU/mgg)']
+  };
+  var ok = [d.total, d.bbm, d.teu].every(function (x) { return typeof x == 'number' && isFinite(x); });
+  return ok ? d : null;
+}
+
+function biayaPerTeuBbm(d, ubah) {
+  return (d.total + d.bbm * ubah) * 1000 / (d.teu * 52);
+}
+
+function batasKenaikanBbm(d) {
+  return (TARGETS.biayaTeu * d.teu * 52 / 1000 - d.total) / d.bbm;
+}
+
+function buatBbm() {
+  var info = document.getElementById('info');
+  if (!info || document.getElementById('bbm-sim')) return;
+
+  var css = document.createElement('style');
+  css.textContent =
+    '#bbm-sim{margin-top:14px;border:1px solid #bcd0d8;background:#f7fafb;padding:12px 14px}' +
+    '#bbm-sim h3{margin:0 0 4px;font-size:15px}' +
+    '#bbm-sim .bbm-sub{margin:0 0 10px;font-size:12.5px;color:#444}' +
+    '#bbm-sim .bbm-atas{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-bottom:10px}' +
+    '#bbm-sim input[type=range]{flex:1 1 260px;min-width:200px}' +
+    '#bbm-sim .bbm-nilai{font-size:14px}' +
+    '#bbm-sim .bbm-pilih button{margin:0 4px 4px 0}' +
+    '#bbm-sim table{border-collapse:collapse;width:100%;font-size:13px}' +
+    '#bbm-sim th,#bbm-sim td{border:1px solid #cfdde3;padding:5px 8px;text-align:left;vertical-align:middle}' +
+    '#bbm-sim th{background:#e4edf1}' +
+    '#bbm-sim td.num{text-align:right;white-space:nowrap}' +
+    '#bbm-sim tr.bbm-aktif td{background:#eaf3fb;font-weight:bold}' +
+    '#bbm-sim .bbm-bar{position:relative;height:14px;min-width:150px;background:#e6ecef}' +
+    '#bbm-sim .bbm-isi{position:absolute;left:0;top:0;bottom:0}' +
+    '#bbm-sim .bbm-target{position:absolute;top:-3px;bottom:-3px;width:2px;background:#222}' +
+    '#bbm-sim .bbm-catatan{margin:8px 0 0;font-size:12px;color:#444}';
+  document.head.appendChild(css);
+
+  var box = document.createElement('div');
+  box.id = 'bbm-sim';
+  box.innerHTML =
+    '<h3>Simulasi harga BBM: seberapa jauh biaya per TEU naik?</h3>' +
+    '<p class="bbm-sub">Geser harga BBM. Biaya per TEU tiap jaringan dihitung ulang langsung, dengan rumus yang sama seperti sheet Hitung Sensitivitas.</p>' +
+    '<div class="bbm-atas">' +
+      '<input type="range" id="bbm-slider" min="-20" max="100" step="0.1" value="0" aria-label="Perubahan harga BBM dalam persen">' +
+      '<div class="bbm-nilai" id="bbm-nilai"></div>' +
+    '</div>' +
+    '<div class="bbm-pilih" id="bbm-pilih"></div>' +
+    '<div class="scroll"><table><thead><tr><th>Jaringan</th><th>Biaya per TEU</th>' +
+    '<th>Terhadap target (garis hitam = Rp ' + fmtNum(TARGETS.biayaTeu, 1) + ' jt)</th><th>Status</th><th>Kenaikan BBM maks</th></tr></thead>' +
+    '<tbody id="bbm-isi"></tbody></table></div>' +
+    '<p class="bbm-catatan">Jaringan dan pembagian muatan dianggap tetap. Pada harga BBM yang jauh berbeda, jaringan optimal bisa berganti ' +
+    '(lihat T6 bagian 6C), jadi simulasi ini menunjukkan ketahanan jaringan yang dipilih, bukan hasil optimasi ulang.</p>';
+  info.parentNode.insertBefore(box, info.nextSibling);
+
+  var slider = document.getElementById('bbm-slider');
+  slider.addEventListener('input', function () {
+    bbmUbah = parseFloat(slider.value) / 100;
+    updateBbm();
+  });
+
+  var dA = MODELS.ALT_A ? dataBbm('ALT_A') : null;
+  var pilihan = [['0%', 0], ['+20%', 20], ['+50%', 50]];
+  if (dA) {
+    var batasA = batasKenaikanBbm(dA);
+    if (batasA > 0) pilihan.push(['Titik impas A (+' + fmtNum(batasA * 100, 1) + '%)', Math.floor(batasA * 1000) / 10]);
+  }
+  pilihan.push(['+100%', 100]);
+  var wadah = document.getElementById('bbm-pilih');
+  pilihan.forEach(function (p) {
+    var b = document.createElement('button');
+    b.textContent = p[0];
+    b.addEventListener('click', function () {
+      slider.value = p[1];
+      bbmUbah = p[1] / 100;
+      updateBbm();
+    });
+    wadah.appendChild(b);
+  });
+
+  updateBbm();
+}
+
+function updateBbm() {
+  var isi = document.getElementById('bbm-isi');
+  if (!isi) return;
+  var harga = hargaBbmDasar() * (1 + bbmUbah);
+  var tanda = bbmUbah > 0 ? '+' : '';
+  document.getElementById('bbm-nilai').innerHTML =
+    '<b>' + tanda + fmtNum(bbmUbah * 100, 1) + '%</b> = Rp ' + fmtNum(harga, 2) + ' jt/ton ' +
+    '<span style="color:#555">(dasar Rp ' + fmtNum(hargaBbmDasar(), 2) + ' jt/ton)</span>';
+
+  var h = '';
+  BBM_MODES.forEach(function (mode) {
+    if (!MODELS[mode]) return;
+    var d = dataBbm(mode);
+    var kelas = mode == currentMode ? ' class="bbm-aktif"' : '';
+    if (!d) {
+      h += '<tr' + kelas + '><td>' + BBM_NAMA[mode] + '</td><td colspan="4">Data biaya BBM tidak ditemukan di sheet Hitung. Cek label baris "Biaya BBM".</td></tr>';
+      return;
+    }
+    var v = biayaPerTeuBbm(d, bbmUbah);
+    var lulus = v <= TARGETS.biayaTeu;
+    var lebar = Math.min(v / BBM_SKALA_MAKS, 1) * 100;
+    var posTarget = Math.min(TARGETS.biayaTeu / BBM_SKALA_MAKS, 1) * 100;
+    var batas = batasKenaikanBbm(d);
+    var batasTxt = batas > 0
+      ? '+' + fmtNum(batas * 100, 1) + '% (Rp ' + fmtNum(hargaBbmDasar() * (1 + batas), 2) + ' jt/ton)'
+      : 'sudah di atas target';
+    h += '<tr' + kelas + '><td>' + BBM_NAMA[mode] + '</td>' +
+      '<td class="num">Rp ' + fmtNum(v, 2) + ' jt</td>' +
+      '<td><div class="bbm-bar"><div class="bbm-isi" style="width:' + lebar + '%;background:' + (lulus ? '#4c9a5a' : '#c0463d') + '"></div>' +
+      '<div class="bbm-target" style="left:' + posTarget + '%"></div></div></td>' +
+      '<td>' + (lulus ? '<span class="badge-ok">Memenuhi target</span>' : '<span class="badge-fail">Melewati target</span>') + '</td>' +
+      '<td class="num">' + batasTxt + '</td></tr>';
+  });
+  isi.innerHTML = h;
+}
+
 // jalankan pertama kali
 labelTombolMode();
 renderKpi();
 renderNodes();
 drawMapRoutes();
 renderSheet('Ringkasan');
+buatBbm();
